@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Experiment artefacts
+outputs/
+*.joblib
+*.pt
+*.pth
+*.bin
+*.safetensors
+
+# Secrets and local credentials
+.env
+kaggle.json
+.kaggle/
+
+# Editors and operating systems
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
