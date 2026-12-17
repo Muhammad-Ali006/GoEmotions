@@ -72,6 +72,7 @@ src/
   models.py        scikit-learn multi-label wrapper
   classical.py     TF-IDF + logistic regression
   embeddings.py    Word2Vec/FastText/GloVe representation and head
+  inference.py     shared new-text scoring and prediction helpers
   transformer.py   BERT fine-tuning with multi-label loss
 scripts/
   run_tfidf.py
@@ -81,8 +82,10 @@ scripts/
   viva_demo.py
 notebooks/
   kaggle_runner.ipynb
+  kaggle_embedding_rerun.ipynb
 tests/
   test_core.py
+  test_embedding_artifacts.py
 ```
 
 ## Setup
@@ -155,10 +158,21 @@ Options:
 
 ```powershell
 python -m scripts.viva_demo --model tfidf --text "I feel happy but also sad." --fallback none
+python -m scripts.viva_demo --model word2vec --text "I feel happy but also sad."
+python -m scripts.viva_demo --model fasttext --text "I feel happy but also sad."
+python -m scripts.viva_demo --model glove --text "I feel happy but also sad."
 python -m scripts.viva_demo --model bert-base-uncased --text "I feel happy but also sad."
 ```
 
+For local embedding vector files:
+
+```powershell
+python -m scripts.viva_demo --model word2vec --vectors-path C:\path\to\vectors.kv --text "I feel happy but also sad."
+```
+
 The raw demo input is not cleaned automatically. TF-IDF and embedding models were trained on `clean_text`; BERT was trained on `bert_text`. Raw input still works but may produce different probabilities from preprocessed input.
+
+The first embedding run may download the pretrained vector table through gensim. The head files are small; the vector tables are not included.
 
 ## Trained models and outputs
 
@@ -166,14 +180,18 @@ The raw demo input is not cleaned automatically. TF-IDF and embedding models wer
 |---|---|
 | TF-IDF | Saved locally at `outputs/checkpoints/tfidf_logreg.joblib` |
 | BERT | Best checkpoint is on Kaggle; not downloaded locally |
-| Word2Vec, FastText, GloVe | Heads were not saved; metrics and predictions were saved during the run |
+| Word2Vec | Lightweight head at `outputs/checkpoints/word2vec_meanpool_head.joblib` |
+| FastText | Lightweight head at `outputs/checkpoints/fasttext_meanpool_head.joblib` |
+| GloVe | Lightweight head at `outputs/checkpoints/glove_meanpool_head.joblib` |
+
+Embedding heads contain the scaler, classifier, label order, embedding source, and vector size. They do not contain the full pretrained vector table, which is loaded separately at inference time.
 
 Local output folders:
 
 - `outputs/metrics/` — local TF-IDF metrics
 - `outputs/predictions/` — local TF-IDF predictions and thresholds
 - `outputs/figures/` — charts
-- `outputs/checkpoints/` — saved TF-IDF model
+- `outputs/checkpoints/` — saved TF-IDF model and embedding heads
 - `outputs/kaggle_run/metrics/` — final Kaggle metrics and per-label reports
 - `outputs/kaggle_run/figures/` — final comparison figures
 
@@ -227,7 +245,7 @@ The project reports:
 python -m unittest discover -s tests -v
 ```
 
-The tests cover threshold decoding, top-1 fallback, no-fallback behaviour, multi-label metrics, per-label reports, and empty prediction handling.
+The tests cover threshold decoding, top-1 fallback, no-fallback behaviour, multi-label metrics, per-label reports, empty prediction handling, and lightweight embedding head save/load.
 
 ## Running on Kaggle
 
@@ -235,7 +253,9 @@ The tests cover threshold decoding, top-1 fallback, no-fallback behaviour, multi
 2. Enable **GPU T4 x2** and **Internet**.
 3. The notebook clones `https://github.com/Muhammad-Ali006/GoEmotions.git` into `GoEmotions`.
 4. It installs `requirements.txt` and runs the experiments.
-5. It creates `outputs.zip` for download before the session ends.
+5. It creates `outputs.zip` and `embedding_heads.zip` for download before the session ends.
+
+For an embedding-only rerun, use `notebooks/kaggle_embedding_rerun.ipynb`. It runs Word2Vec, FastText, and GloVe, checks their metrics against the final Kaggle run, smoke-tests new-text inference, and creates `embedding_heads.zip`. It does not need a GPU.
 
 If the repository is private or internet is disabled, attach the project as a Kaggle Dataset and unzip it into `/kaggle/working`.
 
@@ -244,5 +264,6 @@ If the repository is private or internet is disabled, attach the project as a Ka
 - BERT uses a maximum token length of 64, so long comments are truncated.
 - Static embedding models use mean pooling, which loses word order.
 - The best BERT checkpoint must be downloaded from Kaggle for local BERT inference.
+- The embedding heads are saved locally after the embedding rerun; the pretrained vector tables are loaded separately by gensim.
 - The project is a command-line workflow; it does not include a GUI.
 - This project is not intended for medical, mental-health, or diagnostic use.

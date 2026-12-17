@@ -12,8 +12,8 @@ from pathlib import Path
 
 import numpy as np
 
-from src.config import CHECKPOINTS_DIR, DEFAULT_THRESHOLD, EKMAN_LABELS, slugify
-from src.models import SklearnMultiLabelModel
+from src.config import DEFAULT_THRESHOLD, EKMAN_LABELS
+from src.inference import EMBEDDING_MODELS, score_bert, score_embedding, score_tfidf
 from src.thresholds import apply_thresholds, decode
 
 DEFAULT_EXAMPLES = (
@@ -25,12 +25,22 @@ DEFAULT_EXAMPLES = (
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--model", choices=("tfidf", "bert"), default="tfidf")
+    parser.add_argument(
+        "--model",
+        choices=("tfidf", *EMBEDDING_MODELS, "bert", "bert-base-uncased"),
+        default="tfidf",
+    )
     parser.add_argument(
         "--checkpoint",
         type=Path,
         default=None,
-        help="Model file (TF-IDF) or directory (BERT).",
+        help="TF-IDF file, embedding head file, or BERT directory.",
+    )
+    parser.add_argument(
+        "--vectors-path",
+        type=Path,
+        default=None,
+        help="Optional local .kv/.vec/.txt vectors file for embedding models.",
     )
     parser.add_argument(
         "--text",
@@ -48,40 +58,12 @@ def parse_args() -> argparse.Namespace:
         help="Policy when no emotion crosses the threshold.",
     )
     parser.add_argument("--max-length", type=int, default=64)
-    return parser.parse_args()
+    args = parser.parse_args()
 
+    if args.vectors_path is not None and args.model not in EMBEDDING_MODELS:
+        parser.error("--vectors-path can only be used with embedding models")
 
-def score_tfidf(texts: list[str], checkpoint: Path) -> np.ndarray:
-    model = SklearnMultiLabelModel.load(checkpoint)
-    return model.predict_scores(texts)
-
-
-def score_bert(texts: list[str], checkpoint: Path, max_length: int) -> np.ndarray:
-    import torch
-    from transformers import (
-        AutoModelForSequenceClassification,
-        AutoTokenizer,
-    )
-
-    tokenizer = AutoTokenizer.from_pretrained(checkpoint)
-    model = AutoModelForSequenceClassification.from_pretrained(checkpoint)
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    model.to(device)
-    model.eval()
-
-    encoded = tokenizer(
-        texts,
-        padding=True,
-        truncation=True,
-        max_length=max_length,
-        return_tensors="pt",
-    ).to(device)
-
-    with torch.inference_mode():
-        logits = model(**encoded).logits
-        probabilities = torch.sigmoid(logits).cpu().numpy()
-
-    return probabilities
+    return args
 
 
 def print_predictions(
@@ -118,13 +100,16 @@ def main() -> None:
     texts = args.text or list(DEFAULT_EXAMPLES)
 
     if args.model == "tfidf":
-        checkpoint = args.checkpoint or (CHECKPOINTS_DIR / "tfidf_logreg.joblib")
-        scores = score_tfidf(texts, checkpoint)
+        scores = score_tfidf(texts, args.checkpoint)
+    elif args.model in ("bert", "bert-base-uncased"):
+        scores = score_bert(texts, args.checkpoint, args.max_length)
     else:
-        checkpoint = args.checkpoint or (
-            CHECKPOINTS_DIR / slugify("bert-base-uncased") / "best_model"
+        scores = score_embedding(
+            texts,
+            args.model,
+            head_path=args.checkpoint,
+            vectors_path=args.vectors_path,
         )
-        scores = score_bert(texts, checkpoint, args.max_length)
 
     print_predictions(texts, scores, args.threshold, args.fallback)
 

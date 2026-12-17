@@ -8,8 +8,13 @@ from pathlib import Path
 
 from src.config import EMBEDDING_SOURCES, PREPROCESSED_CSV, TEXT_COLUMN
 from src.data import load_splits, to_text_dataset
-from src.embeddings import load_word_vectors, train_embedding_classifier
+from src.embeddings import (
+    load_word_vectors,
+    save_embedding_head,
+    train_embedding_classifier,
+)
 from src.experiment import evaluate_predictions, print_summary
+from src.inference import embedding_head_path
 
 
 def parse_args() -> argparse.Namespace:
@@ -67,6 +72,9 @@ def main() -> None:
             word_vectors,
             representation,
         )
+        head_path = embedding_head_path(embedding_name)
+        save_embedding_head(model, head_path, EMBEDDING_SOURCES[embedding_name])
+        print(f"Head checkpoint: {head_path}")
 
         scores = {
             split_name: model.predict_scores(dataset.texts)
@@ -85,8 +93,8 @@ def main() -> None:
         gc.collect()
 
     print(
-        "\nClassifier checkpoints are not saved for embedding runs because they "
-        "retain the full vector table. Metrics and predictions are saved."
+        "\nLightweight embedding heads were saved under outputs/checkpoints. "
+        "The pretrained vector tables are loaded separately at inference time."
     )
 
 

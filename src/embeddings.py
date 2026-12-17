@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Sequence
 
+import joblib
 import numpy as np
 from sklearn.base import BaseEstimator, TransformerMixin
 from sklearn.linear_model import LogisticRegression
@@ -14,6 +15,8 @@ from sklearn.preprocessing import StandardScaler
 
 from .config import EmbeddingConfig
 from .models import SklearnMultiLabelModel
+
+EMBEDDING_HEAD_FORMAT_VERSION = 1
 
 
 def load_word_vectors(source: str, vectors_path: Path | None = None):
@@ -101,4 +104,59 @@ def train_embedding_classifier(
         pipeline=pipeline,
         label_columns=tuple(label_columns),
         representation=representation,
+    )
+
+
+def save_embedding_head(
+    model: SklearnMultiLabelModel,
+    path: Path,
+    embedding_source: str,
+) -> None:
+    pipeline = model.pipeline
+    embedder = pipeline.named_steps["embed"]
+    payload = {
+        "format_version": EMBEDDING_HEAD_FORMAT_VERSION,
+        "representation": model.representation,
+        "embedding_source": embedding_source,
+        "label_columns": tuple(model.label_columns),
+        "vector_size": int(getattr(embedder.word_vectors, "vector_size", 0)),
+        "scaler": pipeline.named_steps["scale"],
+        "classifier": pipeline.named_steps["classifier"],
+    }
+    path.parent.mkdir(parents=True, exist_ok=True)
+    joblib.dump(payload, path)
+
+
+def load_embedding_head(path: Path, word_vectors) -> SklearnMultiLabelModel:
+    if not path.exists():
+        raise FileNotFoundError(f"Embedding head not found: {path}")
+
+    payload = joblib.load(path)
+    if not isinstance(payload, dict):
+        raise ValueError(f"Invalid embedding head: {path}")
+    if payload.get("format_version") != EMBEDDING_HEAD_FORMAT_VERSION:
+        raise ValueError(
+            f"Unsupported embedding head format in {path}: "
+            f"{payload.get('format_version')!r}"
+        )
+
+    vector_size = int(payload.get("vector_size", 0))
+    if vector_size and vector_size != int(word_vectors.vector_size):
+        raise ValueError(
+            f"Vector size mismatch: head expects {vector_size}, "
+            f"vectors provide {word_vectors.vector_size}"
+        )
+
+    pipeline = Pipeline(
+        [
+            ("embed", MeanPoolingEmbedder(word_vectors)),
+            ("scale", payload["scaler"]),
+            ("classifier", payload["classifier"]),
+        ]
+    )
+
+    return SklearnMultiLabelModel(
+        pipeline=pipeline,
+        label_columns=tuple(payload["label_columns"]),
+        representation=str(payload["representation"]),
     )

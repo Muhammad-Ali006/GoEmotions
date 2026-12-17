@@ -15,6 +15,9 @@ outputs/
 *.bin
 *.safetensors
 
+# Local duplicate documentation
+GoEmotions_Project_Guide.md
+
 # Secrets and local credentials
 .env
 kaggle.json
