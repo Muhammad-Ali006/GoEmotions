@@ -34,13 +34,13 @@ def parse_args() -> argparse.Namespace:
         "--checkpoint",
         type=Path,
         default=None,
-        help="TF-IDF file, embedding head file, or BERT directory.",
+        help="TF-IDF file, embedding head file, or BERT/ONNX directory.",
     )
     parser.add_argument(
         "--vectors-path",
         type=Path,
         default=None,
-        help="Optional local .kv/.vec/.txt vectors file for embedding models.",
+        help="Optional local .npz/.kv/.vec/.txt vectors file for embedding models.",
     )
     parser.add_argument(
         "--text",
