@@ -10,3 +10,5 @@ accelerate>=0.30,<2
 nltk>=3.9,<4
 emoji>=2.10,<3
 contractions>=0.1.12,<1
+onnxruntime>=1.19,<2
+tokenizers>=0.20,<1
