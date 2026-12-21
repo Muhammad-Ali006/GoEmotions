@@ -31,6 +31,9 @@ FEATURES_DIR = OUTPUT_DIR / "features"
 FIGURES_DIR = OUTPUT_DIR / "figures"
 CHECKPOINTS_DIR = OUTPUT_DIR / "checkpoints"
 
+LOCAL_MODELS_DIR = _path_from_env("GOEMOTIONS_MODELS_DIR", CHECKPOINTS_DIR)
+LOCAL_THRESHOLDS_DIR = LOCAL_MODELS_DIR / "thresholds"
+
 EKMAN_LABELS: tuple[str, ...] = (
     "anger",
     "disgust",
