@@ -6,6 +6,7 @@ NLP semester project comparing text representations for multi-label emotion dete
 - **Labels:** `anger`, `disgust`, `fear`, `joy`, `sadness`, `surprise`, `neutral`
 - **Task:** multi-label classification with one independent sigmoid output per emotion
 - **Primary metric:** macro-F1
+- **Interfaces:** command-line demo and a local Streamlit GUI
 
 A comment can have one, two, three, or more emotions. The project therefore predicts every emotion independently instead of forcing a single softmax class.
 
@@ -62,6 +63,7 @@ CSV -> validate and split -> train model
 ## Project layout
 
 ```text
+app.py             Streamlit entry point
 src/
   config.py        paths, labels, hyperparameters
   data.py          CSV loading, validation, text/target extraction
@@ -72,8 +74,16 @@ src/
   models.py        scikit-learn multi-label wrapper
   classical.py     TF-IDF + logistic regression
   embeddings.py    Word2Vec/FastText/GloVe representation and head
+  preprocess.py    training-compatible text cleaning for the GUI
+  compact_vectors.py  compact .npz word-vector tables
+  local_models.py  local artifact path resolution
+  onnx_bert.py     ONNX Runtime BERT inference
   inference.py     shared new-text scoring and prediction helpers
   transformer.py   BERT fine-tuning with multi-label loss
+  gui/
+    registry.py    model registry, thresholds, metrics, batch scoring
+    theme.py       Streamlit theme
+    views.py       Analyzer, Model Results, Batch CSV pages
 scripts/
   run_tfidf.py
   run_embeddings.py
@@ -83,19 +93,34 @@ scripts/
 notebooks/
   kaggle_runner.ipynb
   kaggle_embedding_rerun.ipynb
+  kaggle_local_export.ipynb
 tests/
   test_core.py
   test_embedding_artifacts.py
+  test_preprocess.py
+  test_compact_vectors.py
+  test_onnx_bert.py
+  test_gui_registry.py
 ```
 
 ## Setup
 
 Python 3.10 or newer is required.
 
+Clone the repository and create a virtual environment:
+
 ```powershell
+git clone https://github.com/Muhammad-Ali006/GoEmotions.git
+cd GoEmotions
 python -m venv .venv
 .venv\Scripts\Activate.ps1
 pip install -r requirements.txt
+```
+
+For the GUI only:
+
+```powershell
+pip install -r requirements-gui.txt
 ```
 
 ## Run
@@ -109,6 +134,12 @@ python -m scripts.run_embeddings --embedding fasttext
 python -m scripts.run_embeddings --embedding glove
 python -m scripts.run_bert --model bert-base-uncased
 python -m scripts.compare_models
+```
+
+Start the Streamlit GUI:
+
+```powershell
+streamlit run app.py
 ```
 
 Run every configured embedding model:
@@ -129,9 +160,24 @@ Configuration defaults live in `src/config.py`. These environment variables over
 DATA_DIR=...
 OUTPUT_DIR=...
 EMBEDDINGS_DIR=...
+GOEMOTIONS_MODELS_DIR=...
 ```
 
+`GOEMOTIONS_MODELS_DIR` defaults to `outputs/checkpoints`. Set it to reuse a
+downloaded artifacts folder from another location.
+
 ## Demo
+
+The Streamlit GUI provides three pages:
+
+- **Analyzer** - cleans the entered text exactly like training, scores it with a
+  selected model, and shows probabilities, thresholds, and predicted emotions.
+- **Model Results** - summarizes the saved validation and test metrics for all
+  five models.
+- **Batch CSV** - scores an uploaded CSV in chunks and offers the result as a
+  download.
+
+The command-line demo is still available:
 
 ```powershell
 python -m scripts.viva_demo --model tfidf --text "I am so happy and grateful, but I also feel sad that it is over."
@@ -172,19 +218,51 @@ python -m scripts.viva_demo --model word2vec --vectors-path C:\path\to\vectors.k
 
 The raw demo input is not cleaned automatically. TF-IDF and embedding models were trained on `clean_text`; BERT was trained on `bert_text`. Raw input still works but may produce different probabilities from preprocessed input.
 
-The first embedding run may download the pretrained vector table through gensim. The head files are small; the vector tables are not included.
+The command-line embedding demo may download the pretrained vector table
+through gensim on first use. The GUI instead loads the compact `.npz` tables
+from the local artifacts directory.
 
 ## Trained models and outputs
 
-| Model | Status |
-|---|---|
-| TF-IDF | Saved locally at `outputs/checkpoints/tfidf_logreg.joblib` |
-| BERT | Best checkpoint is on Kaggle; not downloaded locally |
-| Word2Vec | Lightweight head at `outputs/checkpoints/word2vec_meanpool_head.joblib` |
-| FastText | Lightweight head at `outputs/checkpoints/fasttext_meanpool_head.joblib` |
-| GloVe | Lightweight head at `outputs/checkpoints/glove_meanpool_head.joblib` |
+The pretrained artifacts are published as a GitHub Release:
 
-Embedding heads contain the scaler, classifier, label order, embedding source, and vector size. They do not contain the full pretrained vector table, which is loaded separately at inference time.
+https://github.com/Muhammad-Ali006/GoEmotions/releases/tag/v1.0.0-models
+
+Download and unpack them into the local models folder (default
+`outputs/checkpoints`):
+
+```powershell
+python -m scripts.download_models
+```
+
+Alternatively, download `goemotions-models-v1.zip` from the release page and
+unzip it so that `manifest.json` sits directly inside `outputs/checkpoints/`.
+The script verifies every file against `manifest.json` after extraction. A
+Kaggle dataset mirror is also available and can be used with:
+
+```powershell
+pip install kagglehub
+python -m scripts.download_models --from kaggle --kaggle-dataset <owner>/<dataset>
+```
+
+Set `GOEMOTIONS_MODELS_DIR` to use a different destination folder.
+
+| Model | Local artifact |
+|---|---|
+| TF-IDF | `tfidf_logreg.joblib` |
+| BERT | `bert_onnx/` (quantized int8 ONNX + tokenizer) |
+| Word2Vec | `embedding_heads/word2vec_meanpool_head.joblib` + `embedding_vectors/word2vec.npz` |
+| FastText | `embedding_heads/fasttext_meanpool_head.joblib` + `embedding_vectors/fasttext.npz` |
+| GloVe | `embedding_heads/glove_meanpool_head.joblib` + `embedding_vectors/glove.npz` |
+
+The export also writes `thresholds/`, `manifest.json`, and `verification.json`.
+Embedding heads contain the scaler, classifier, label order, embedding source,
+and vector size. The compact `.npz` tables contain only the vectors needed by
+the dataset vocabulary, so gensim is not required by the GUI.
+
+The ONNX BERT export passed the `0.01` macro-F1 gate at int8 precision:
+validation `0.6379765889989955` and test `0.635763056646688`, compared with
+PyTorch references `0.6433520732672823` and `0.6354560618379079`.
 
 Local output folders:
 
@@ -195,7 +273,7 @@ Local output folders:
 - `outputs/kaggle_run/metrics/` — final Kaggle metrics and per-label reports
 - `outputs/kaggle_run/figures/` — final comparison figures
 
-The full Kaggle output archive, including the BERT checkpoint, remains on Kaggle at:
+The original full Kaggle training archive remains on Kaggle at:
 
 https://www.kaggle.com/code/ali8035/goemotions-runner
 
@@ -245,7 +323,10 @@ The project reports:
 python -m unittest discover -s tests -v
 ```
 
-The tests cover threshold decoding, top-1 fallback, no-fallback behaviour, multi-label metrics, per-label reports, empty prediction handling, and lightweight embedding head save/load.
+The tests cover threshold decoding, top-1 fallback, no-fallback behaviour,
+multi-label metrics, per-label reports, empty prediction handling, lightweight
+embedding head save/load, preprocessing goldens, compact-vector loading, ONNX
+inference helpers, and GUI model registry resolution.
 
 ## Running on Kaggle
 
@@ -255,7 +336,15 @@ The tests cover threshold decoding, top-1 fallback, no-fallback behaviour, multi
 4. It installs `requirements.txt` and runs the experiments.
 5. It creates `outputs.zip` and `embedding_heads.zip` for download before the session ends.
 
-For an embedding-only rerun, use `notebooks/kaggle_embedding_rerun.ipynb`. It runs Word2Vec, FastText, and GloVe, checks their metrics against the final Kaggle run, smoke-tests new-text inference, and creates `embedding_heads.zip`. It does not need a GPU.
+For an embedding-only rerun, use `notebooks/kaggle_embedding_rerun.ipynb`. It
+runs Word2Vec, FastText, and GloVe, checks their metrics against the final
+Kaggle run, smoke-tests new-text inference, and creates `embedding_heads.zip`.
+It does not need a GPU.
+
+For the one-time local-artifact export, use
+`notebooks/kaggle_local_export.ipynb`. It reads the attached runner outputs,
+exports BERT to ONNX, quantizes it, verifies accuracy, extracts compact vector
+tables, and writes `lightweight_artifacts.zip`.
 
 If the repository is private or internet is disabled, attach the project as a Kaggle Dataset and unzip it into `/kaggle/working`.
 
@@ -263,7 +352,11 @@ If the repository is private or internet is disabled, attach the project as a Ka
 
 - BERT uses a maximum token length of 64, so long comments are truncated.
 - Static embedding models use mean pooling, which loses word order.
-- The best BERT checkpoint must be downloaded from Kaggle for local BERT inference.
-- The embedding heads are saved locally after the embedding rerun; the pretrained vector tables are loaded separately by gensim.
-- The project is a command-line workflow; it does not include a GUI.
+- Local BERT inference uses ONNX Runtime and the tokenizer library, not PyTorch.
+- The GUI loads compact vector tables from the local artifacts folder and does not require gensim.
+- The export notebook is a one-time step; the GUI runs fully locally afterward.
 - This project is not intended for medical, mental-health, or diagnostic use.
+
+## License
+
+Released under the MIT License. See `LICENSE`.
