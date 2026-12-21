@@ -13,6 +13,7 @@ from sklearn.multiclass import OneVsRestClassifier
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 
+from .compact_vectors import load_compact_vectors
 from .config import EmbeddingConfig
 from .models import SklearnMultiLabelModel
 
@@ -23,24 +24,29 @@ def load_word_vectors(source: str, vectors_path: Path | None = None):
     """Load pretrained vectors from disk or through gensim's downloader.
 
     ``source`` is a gensim downloader name such as ``glove-wiki-gigaword-100``.
-    If ``vectors_path`` is given, it is loaded instead; ``.kv`` uses gensim's
-    native format while ``.vec``/``.txt`` are read as word2vec text files.
+    If ``vectors_path`` is given, it is loaded instead; ``.npz`` uses the
+    compact NumPy format, ``.kv`` uses gensim's native format, and
+    ``.vec``/``.txt`` are read as word2vec text files.
     """
-    from gensim.models import KeyedVectors
-
     if vectors_path is None:
         import gensim.downloader as api
 
         return api.load(source)
 
+    vectors_path = Path(vectors_path)
     suffix = vectors_path.suffix.lower()
+    if suffix == ".npz":
+        return load_compact_vectors(vectors_path)
+
+    from gensim.models import KeyedVectors
+
     if suffix == ".kv":
         return KeyedVectors.load(str(vectors_path))
     if suffix in {".vec", ".txt"}:
         return KeyedVectors.load_word2vec_format(str(vectors_path), binary=False)
 
     raise ValueError(
-        f"Unsupported vectors file '{vectors_path}'. Use .kv, .vec, or .txt."
+        f"Unsupported vectors file '{vectors_path}'. Use .npz, .kv, .vec, or .txt."
     )
 
 
